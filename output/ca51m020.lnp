@@ -1,0 +1,10 @@
+".\output\main.obj",
+".\output\delay.obj",
+".\output\system_clock.obj",
+".\output\interrupt.obj",
+".\output\STARTUP.obj" 
+TO ".\output\ca51m020" 
+
+PRINT(".\lst\ca51m020.map") REMOVEUNUSED 
+CLASSES (XDATA (X:0x0-X:0xFF), HDATA (X:0x0-X:0xFF), CODE (C:0x0-C:0xFFF), CONST (C:0x0-C:0xFFF), 
+ECODE (C:0x0-C:0xFFF), HCONST (C:0x0-C:0xFFF)) 

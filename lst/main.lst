@@ -1,0 +1,275 @@
+C51 COMPILER V9.60.0.0   MAIN                                                              01/28/2026 20:56:08 PAGE 1   
+
+
+C51 COMPILER V9.60.0.0, COMPILATION OF MODULE MAIN
+OBJECT MODULE PLACED IN .\output\main.obj
+COMPILER INVOKED BY: D:\Keil_vC51\C51\BIN\C51.EXE source\main.c OMF2 OPTIMIZE(9,SIZE) BROWSE DEBUG PRINT(.\lst\main.lst)
+                    - TABS(2) OBJECT(.\output\main.obj)
+
+line level    source
+
+   1          #ifndef _MAIN_C_
+   2          #define _MAIN_C_
+   3          /*********************************************************************************************************
+             -************/
+   4          #include "include/ca51m020_config.h"    
+   5          #include "include/ca51m020sfr.h"
+   6          #include "include/ca51m020xsfr.h"
+   7          #include "include/gpiodef_m020.h"
+   8          #include "include/system_clock.h"
+   9          
+  10          //#include "include/uart.h"
+  11          #include "include/adc.h"
+  12          #include "include/delay.h"
+  13          /*********************************************************************************************************
+             -************/
+  14          unsigned int task_time_100ms = 0;
+  15          unsigned int task_time_1s = 0;
+  16          unsigned int task_time_4s = 0; // 4.1s ????????
+  17          unsigned int gAD_Value;
+  18            char g_Cin_flag=0;
+  19          /*********************************************************************************************************
+             -************
+  20            ADC控制例程
+  21          **********************************************************************************************************
+             -************/
+  22          
+  23          /***********************************************************************************
+  24          函数名称： ADC_Init                     
+  25          功能描述： 初始化ADC寄存器（设置ADC时钟、设置采样时间、选择ADC参考电压）
+  26          输入参数： 无
+  27          返 回 值： 无
+  28          ***********************************************************************************/
+  29          void ADC_Init(void)
+  30          {
+  31   1        ADCON = AST(0) | ADIE(0) | HTME(7) | ADCALE(1) | VSEL(ADC_REF_INNER); //设置ADC参考电压为内部1.5V
+  32   1      //  ADCON = AST(0) | ADIE(0) | HTME(7) | ADCALE(0) | VSEL(ADC_REF_VDD);   //设置ADC参考电压为VDD
+  33   1        ADCFGL = ACKD(7);
+  34   1        P06F = P06_ADC8_SETTING;      
+  35   1        //P16F = P16_ADC0_SETTING;                        //设置P1.6为ADC引脚功能
+  36   1      }
+  37          
+  38          /***********************************************************************************
+  39          函数名称： Get_AdcValue                     
+  40          功能描述： 获取ADC转换数值
+  41          输入参数： channel ADC通道号
+  42          返 回 值： ADC值
+  43          ***********************************************************************************/
+  44          unsigned int Get_AdcValue(unsigned char channel)
+  45          {
+  46   1        unsigned int AD_Value;
+  47   1        
+  48   1        ADCFGL = (ADCFGL&0xE0) | ADCHS(channel);    //选择ADC通道
+  49   1        ADCON |= AST(1);                //启动ADC转换
+  50   1        while(!(ADCON & ADIF));             //等待ADC转换完成
+C51 COMPILER V9.60.0.0   MAIN                                                              01/28/2026 20:56:08 PAGE 2   
+
+  51   1        ADCON |= ADIF;                  //清除ADC中断标志
+  52   1        AD_Value = ADCDH*256 + ADCDL;         //读取AD值
+  53   1        AD_Value >>= 4;   
+  54   1        
+  55   1        return AD_Value;
+  56   1      }
+  57          
+  58          /*********************************************************************************************************
+             -************/
+  59          
+  60          void LVD_ResetMode(unsigned char val)
+  61          {
+  62   1        switch(val)
+  63   1        {
+  64   2          case 0:PWCON |= 0x08; LVDCON = 0xE0;break;  //2.1V
+  65   2          case 1:PWCON &=~0x08; LVDCON = 0xE0;break;  //2.7V
+  66   2          case 2:PWCON &=~0x08; LVDCON = 0xE1;break;  //3.3V
+  67   2          case 3:PWCON &=~0x08; LVDCON = 0xE2;break;  //3.7V
+  68   2          case 4:PWCON &=~0x08; LVDCON = 0xE3;break;  //4.2V
+  69   2        }
+  70   1      }
+  71          
+  72          void System_Init(void)
+  73          {
+  74   1        LVD_ResetMode(1);       //开启LVD，设置为低电压复位模式，检测电压：0-2.1V  1-2.7V  2-3.3V   3-3.7V   4-4.2V 
+  75   1      #ifdef SYSCLK_8MHZ          
+  76   1        CKDIV = 0;            //系统时钟8MHz
+  77   1      #else
+                CKDIV = 1;            //系统时钟4MHz
+              #endif  
+  80   1      #ifdef UART1_EN
+                Uart1_Initial(UART1_BAUTRATE);
+              #endif  
+  83   1      }
+  84          
+  85          #define INT_TIME      1000  //定时时间，单位为us
+  86          
+  87          #define TH_VAL        (unsigned char)((0x2000 - (INT_TIME*(FOSC/1000))/12000)>>5)
+  88          #define TL_VAL        (unsigned char)((0x2000 - (INT_TIME*(FOSC/1000))/12000)&0x1F)
+  89          
+  90          void TIMER0_ISR (void) interrupt 1  //每1ms产生中断
+  91          {
+  92   1        TH0 = TH_VAL;
+  93   1        TL0 = TL_VAL;
+  94   1        
+  95   1      task_time_100ms++;
+  96   1       
+  97   1      
+  98   1      //  P03 = ~P03;
+  99   1      }
+ 100          
+ 101          void Timer0_Init(void)
+ 102          {
+ 103   1        TMOD = (TMOD&0xFC)|0x00;    //模式选择: 定时器0，模式0。
+ 104   1        TH0 = TH_VAL;           //高8位装初值
+ 105   1        TL0 = TL_VAL;           //低8位装初值
+ 106   1        
+ 107   1        TR0 = 1;                //定时器0使能  
+ 108   1        ET0 = 1;                //定时器0中断使能
+ 109   1        
+ 110   1      //  PT0 = 1;                //设置定时器0中断优先级为高优先级 
+ 111   1      }
+C51 COMPILER V9.60.0.0   MAIN                                                              01/28/2026 20:56:08 PAGE 3   
+
+ 112          
+ 113          void UserOpenDSGTask100ms()
+ 114          {
+ 115   1        
+ 116   1        
+ 117   1      }
+ 118          
+ 119          void ChgDetect_Task100ms(void)
+ 120          {
+ 121   1          unsigned char i = 0;
+ 122   1                   
+ 123   1         
+ 124   1          static unsigned char s_SwOnCnt = 0;
+ 125   1          static unsigned char s_swOffCnt = 0;
+ 126   1      
+ 127   1          
+ 128   1          if (P20 == 0)
+ 129   1          {
+ 130   2      
+ 131   2              s_swOffCnt = 0;
+ 132   2              s_SwOnCnt++;
+ 133   2              if (s_SwOnCnt >= 3)
+ 134   2              {
+ 135   3                  g_Cin_flag = 1;
+ 136   3                  
+ 137   3                  s_SwOnCnt = 0;
+ 138   3                  
+ 139   3              }
+ 140   2          }
+ 141   1          else
+ 142   1          {
+ 143   2              s_SwOnCnt = 0;
+ 144   2              s_swOffCnt++;
+ 145   2              if (s_swOffCnt >= 3)
+ 146   2              {
+ 147   3                  
+ 148   3                  g_Cin_flag = 0;
+ 149   3                  s_swOffCnt = 0;
+ 150   3                 
+ 151   3                  
+ 152   3              }
+ 153   2          } 
+ 154   1          
+ 155   1          
+ 156   1      } 
+ 157          
+ 158          
+ 159          void UserCloseDSGTask100ms()
+ 160          {
+ 161   1          static unsigned char distemp = 0;
+ 162   1          static unsigned char s_SwOnCnt = 0;
+ 163   1          static unsigned char s_swOffCnt = 0;
+ 164   1        static unsigned char g_key_opendsg_flag = 0;
+ 165   1       
+ 166   1         
+ 167   1          
+ 168   1          if (P21 == 0)
+ 169   1          {
+ 170   2             
+ 171   2              s_swOffCnt = 0;
+ 172   2              s_SwOnCnt++;
+ 173   2              if (s_SwOnCnt >= 20)
+C51 COMPILER V9.60.0.0   MAIN                                                              01/28/2026 20:56:08 PAGE 4   
+
+ 174   2              {
+ 175   3                  s_SwOnCnt = 0;
+ 176   3      
+ 177   3                  if (g_key_opendsg_flag == 0)
+ 178   3                  {
+ 179   4                      g_key_opendsg_flag = 1;
+ 180   4       
+ 181   4                  }
+ 182   3              }
+ 183   2          }
+ 184   1          else
+ 185   1          {
+ 186   2              
+ 187   2              s_SwOnCnt = 0;
+ 188   2              s_swOffCnt++;
+ 189   2              if (s_swOffCnt >= 3)
+ 190   2              {
+ 191   3                  s_swOffCnt = 0;
+ 192   3                  if (g_key_opendsg_flag == 1)
+ 193   3                  {
+ 194   4                      g_key_opendsg_flag = 0;
+ 195   4                  }
+ 196   3              }
+ 197   2          }
+ 198   1       
+ 199   1      }
+*** WARNING C280 IN LINE 161 OF source\main.c: 'distemp': unreferenced local variable
+ 200          
+ 201          // 100ms ????
+ 202          void TASK_1(void)            // ????1
+ 203          { 
+ 204   1        gAD_Value = Get_AdcValue(ADC_CH8);  
+ 205   1        //ChgDetect_Task100ms();
+ 206   1        //UserCloseDSGTask100ms();
+ 207   1        
+ 208   1      }
+ 209          
+ 210          void main(void)
+ 211          {
+ 212   1        System_Init();
+ 213   1      
+ 214   1        P07F=OUTPUT;
+ 215   1        P07=1;
+ 216   1        P10F=OUTPUT;
+ 217   1        P10=1;  
+ 218   1      //  P20F = INPUT;         // sw
+ 219   1      //  P21F = INPUT;         // chgin
+ 220   1         Timer0_Init();
+ 221   1        ADC_Init();     //初始化ADC
+ 222   1          EA = 1;       //开全局中断
+ 223   1        while(1)
+ 224   1        { 
+ 225   2          if (task_time_100ms >= 100) // 100ms????
+ 226   2          {
+ 227   3            task_time_100ms = 0;
+ 228   3            TASK_1();
+ 229   3          }
+ 230   2       
+ 231   2        }
+ 232   1      }
+ 233          #endif
+
+C51 COMPILER V9.60.0.0   MAIN                                                              01/28/2026 20:56:08 PAGE 5   
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    328    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =     15       1
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+   EDATA SIZE       =   ----    ----
+   HDATA SIZE       =   ----    ----
+   XDATA CONST SIZE =   ----    ----
+   FAR CONST SIZE   =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  1 WARNING(S),  0 ERROR(S)
